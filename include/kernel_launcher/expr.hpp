@@ -351,41 +351,22 @@ class FeatureExpr: public Variable {
     Symbol name_;
 };
 
-#if defined(__HIP_PLATFORM_AMD__)
-#define KERNEL_LAUNCHER_FOR_EACH_DEVICE_ATTRIBUTE(F) \
-    F(MaxBlocksPerMultiProcessor)                    \
-    F(MaxBlockDimX)                                  \
-    F(MaxBlockDimY)                                  \
-    F(MaxBlockDimZ)                                  \
-    F(MaxGridDimX)                                   \
-    F(MaxGridDimY)                                   \
-    F(MaxGridDimZ)                                   \
-    F(MaxRegistersPerBlock)                          \
-    F(MaxRegistersPerMultiprocessor)                 \
-    F(MaxSharedMemoryPerBlock)                       \
-    F(MaxSharedMemoryPerMultiprocessor)              \
-    F(MaxThreadsPerBlock)                            \
-    F(MaxThreadsPerMultiProcessor)                   \
-    F(MultiprocessorCount)                           \
-    F(WarpSize)
-#else
-#define KERNEL_LAUNCHER_FOR_EACH_DEVICE_ATTRIBUTE(F) \
-    F(MAX_BLOCKS_PER_MULTIPROCESSOR)                 \
-    F(MAX_BLOCK_DIM_X)                               \
-    F(MAX_BLOCK_DIM_Y)                               \
-    F(MAX_BLOCK_DIM_Z)                               \
-    F(MAX_GRID_DIM_X)                                \
-    F(MAX_GRID_DIM_Y)                                \
-    F(MAX_GRID_DIM_Z)                                \
-    F(MAX_REGISTERS_PER_BLOCK)                       \
-    F(MAX_REGISTERS_PER_MULTIPROCESSOR)              \
-    F(MAX_SHARED_MEMORY_PER_BLOCK)                   \
-    F(MAX_SHARED_MEMORY_PER_MULTIPROCESSOR)          \
-    F(MAX_THREADS_PER_BLOCK)                         \
-    F(MAX_THREADS_PER_MULTIPROCESSOR)                \
-    F(MULTIPROCESSOR_COUNT)                          \
-    F(WARP_SIZE)
-#endif
+#define KERNEL_LAUNCHER_FOR_EACH_DEVICE_ATTRIBUTE(F)                          \
+    F(MAX_BLOCKS_PER_MULTIPROCESSOR, MaxBlocksPerMultiProcessor)              \
+    F(MAX_BLOCK_DIM_X, MaxBlockDimX)                                          \
+    F(MAX_BLOCK_DIM_Y, MaxBlockDimY)                                          \
+    F(MAX_BLOCK_DIM_Z, MaxBlockDimZ)                                          \
+    F(MAX_GRID_DIM_X, MaxGridDimX)                                            \
+    F(MAX_GRID_DIM_Y, MaxGridDimY)                                            \
+    F(MAX_GRID_DIM_Z, MaxGridDimZ)                                            \
+    F(MAX_REGISTERS_PER_BLOCK, MaxRegistersPerBlock)                          \
+    F(MAX_REGISTERS_PER_MULTIPROCESSOR, MaxRegistersPerMultiprocessor)        \
+    F(MAX_SHARED_MEMORY_PER_BLOCK, MaxSharedMemoryPerBlock)                   \
+    F(MAX_SHARED_MEMORY_PER_MULTIPROCESSOR, MaxSharedMemoryPerMultiprocessor) \
+    F(MAX_THREADS_PER_BLOCK, MaxThreadsPerBlock)                              \
+    F(MAX_THREADS_PER_MULTIPROCESSOR, MaxThreadsPerMultiProcessor)            \
+    F(MULTIPROCESSOR_COUNT, MultiprocessorCount)                              \
+    F(WARP_SIZE, WarpSize)
 
 class DeviceAttributeExpr: public Variable {
   public:
@@ -400,13 +381,13 @@ class DeviceAttributeExpr: public Variable {
     std::string to_string() const override {
         switch (attribute_) {
 #if defined(__HIP_PLATFORM_AMD__)
-#define KERNEL_LAUNCHER_IMPL(name)   \
-    case hipDeviceAttribute##name: \
-        return "$device_attribute_" #name;
+#define KERNEL_LAUNCHER_IMPL(cu, hip) \
+    case hipDeviceAttribute##hip:     \
+        return "$device_attribute_" #cu;
 #else
-#define KERNEL_LAUNCHER_IMPL(name)   \
-    case CU_DEVICE_ATTRIBUTE_##name: \
-        return "$device_attribute_" #name;
+#define KERNEL_LAUNCHER_IMPL(cu, hip) \
+    case CU_DEVICE_ATTRIBUTE_##cu:    \
+        return "$device_attribute_" #cu;
 #endif
 
             KERNEL_LAUNCHER_FOR_EACH_DEVICE_ATTRIBUTE(KERNEL_LAUNCHER_IMPL)
