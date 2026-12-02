@@ -59,7 +59,7 @@ static const TypeInfoImpl type_info_for = {
     to_primitive_fn_for<T>()};
 
 template<>
-constexpr TypeInfoImpl type_info_for<void> = {
+inline constexpr TypeInfoImpl type_info_for<void> = {
     0,
     0,
     std::is_pointer<void>::value,

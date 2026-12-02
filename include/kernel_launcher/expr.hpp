@@ -351,6 +351,24 @@ class FeatureExpr: public Variable {
     Symbol name_;
 };
 
+#if defined(__HIP_PLATFORM_AMD__)
+#define KERNEL_LAUNCHER_FOR_EACH_DEVICE_ATTRIBUTE(F) \
+    F(MaxBlocksPerMultiProcessor)                    \
+    F(MaxBlockDimX)                                  \
+    F(MaxBlockDimY)                                  \
+    F(MaxBlockDimZ)                                  \
+    F(MaxGridDimX)                                   \
+    F(MaxGridDimY)                                   \
+    F(MaxGridDimZ)                                   \
+    F(MaxRegistersPerBlock)                          \
+    F(MaxRegistersPerMultiprocessor)                 \
+    F(MaxSharedMemoryPerBlock)                       \
+    F(MaxSharedMemoryPerMultiprocessor)              \
+    F(MaxThreadsPerBlock)                            \
+    F(MaxThreadsPerMultiProcessor)                   \
+    F(MultiprocessorCount)                           \
+    F(WarpSize)
+#else
 #define KERNEL_LAUNCHER_FOR_EACH_DEVICE_ATTRIBUTE(F) \
     F(MAX_BLOCKS_PER_MULTIPROCESSOR)                 \
     F(MAX_BLOCK_DIM_X)                               \
@@ -367,10 +385,11 @@ class FeatureExpr: public Variable {
     F(MAX_THREADS_PER_MULTIPROCESSOR)                \
     F(MULTIPROCESSOR_COUNT)                          \
     F(WARP_SIZE)
+#endif
 
 class DeviceAttributeExpr: public Variable {
   public:
-    DeviceAttributeExpr(CUdevice_attribute attribute) : attribute_(attribute) {}
+    DeviceAttributeExpr(GPUDeviceAttribute attribute) : attribute_(attribute) {}
 
     ExprPtr resolve(const EvalContext& eval) const override final {
         Primitive out;
@@ -380,9 +399,15 @@ class DeviceAttributeExpr: public Variable {
 
     std::string to_string() const override {
         switch (attribute_) {
+#if defined(__HIP_PLATFORM_AMD__)
+#define KERNEL_LAUNCHER_IMPL(name)   \
+    case hipDeviceAttribute##name: \
+        return "$device_attribute_" #name;
+#else
 #define KERNEL_LAUNCHER_IMPL(name)   \
     case CU_DEVICE_ATTRIBUTE_##name: \
         return "$device_attribute_" #name;
+#endif
 
             KERNEL_LAUNCHER_FOR_EACH_DEVICE_ATTRIBUTE(KERNEL_LAUNCHER_IMPL)
 #undef KERNEL_LAUNCHER_IMPL
@@ -392,15 +417,15 @@ class DeviceAttributeExpr: public Variable {
         }
     }
 
-    CUdevice_attribute attribute() const noexcept {
+    GPUDeviceAttribute attribute() const noexcept {
         return attribute_;
     }
 
   private:
-    CUdevice_attribute attribute_;
+    GPUDeviceAttribute attribute_;
 };
 
-inline DeviceAttributeExpr device_attribute(CUdevice_attribute attribute) {
+inline DeviceAttributeExpr device_attribute(GPUDeviceAttribute attribute) {
     return DeviceAttributeExpr(attribute);
 }
 
@@ -419,7 +444,7 @@ inline DeviceAttributeExpr device_attribute(CUdevice_attribute attribute) {
 // configuration, not while building the kernel definition itself.
 class KernelAttributeExpr: public Variable {
   public:
-    KernelAttributeExpr(CUfunction_attribute attribute) : attribute_(attribute) {}
+    KernelAttributeExpr(GPUFunctionAttribute attribute) : attribute_(attribute) {}
 
     ExprPtr resolve(const EvalContext& eval) const override final {
         Primitive out;
@@ -429,9 +454,15 @@ class KernelAttributeExpr: public Variable {
 
     std::string to_string() const override {
         switch (attribute_) {
+#if defined(__HIP_PLATFORM_AMD__)
+#define KERNEL_LAUNCHER_IMPL(name) \
+    case HIP_FUNC_ATTRIBUTE_##name: \
+        return "$kernel_attribute_" #name;
+#else
 #define KERNEL_LAUNCHER_IMPL(name) \
     case CU_FUNC_ATTRIBUTE_##name: \
         return "$kernel_attribute_" #name;
+#endif
 
             KERNEL_LAUNCHER_FOR_EACH_KERNEL_ATTRIBUTE(KERNEL_LAUNCHER_IMPL)
 #undef KERNEL_LAUNCHER_IMPL
@@ -441,15 +472,15 @@ class KernelAttributeExpr: public Variable {
         }
     }
 
-    CUfunction_attribute attribute() const noexcept {
+    GPUFunctionAttribute attribute() const noexcept {
         return attribute_;
     }
 
   private:
-    CUfunction_attribute attribute_;
+    GPUFunctionAttribute attribute_;
 };
 
-inline KernelAttributeExpr kernel_attribute(CUfunction_attribute attribute) {
+inline KernelAttributeExpr kernel_attribute(GPUFunctionAttribute attribute) {
     return KernelAttributeExpr(attribute);
 }
 

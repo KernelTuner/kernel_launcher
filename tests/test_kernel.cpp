@@ -4,6 +4,17 @@
 #include "kernel_launcher/kernel.hpp"
 #include "test_helpers.hpp"
 
+#if defined(__HIP_PLATFORM_AMD__)
+    #define CUDA_SUCCESS      hipSuccess
+    #define CU_STREAM_DEFAULT hipStreamDefault
+    #define cuStreamCreate    hipStreamCreateWithFlags
+    #define cuStreamDestroy   hipStreamDestroy
+    #define cuMemAlloc        hipMalloc
+    #define cuMemFree         hipFree
+    #define cuMemsetD8        hipMemsetD8
+    #define CUdeviceptr       hipDeviceptr_t
+#endif
+
 using namespace kernel_launcher;
 
 static const char* VECTOR_ADD_SOURCE = R"(

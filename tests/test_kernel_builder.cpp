@@ -2,6 +2,10 @@
 #include "kernel_launcher/kernel_arg.hpp"
 #include "kernel_launcher/kernel_builder.hpp"
 
+#if defined(__HIP_PLATFORM_AMD__)
+    #define CU_FUNC_ATTRIBUTE_NUM_REGS HIP_FUNC_ATTRIBUTE_NUM_REGS
+#endif
+
 using namespace kernel_launcher;
 
 // A kernel that is never loaded; only valid for expressions that do not query

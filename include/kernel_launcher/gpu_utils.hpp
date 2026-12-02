@@ -23,15 +23,25 @@ namespace kernel_launcher {
  */
 
 #if defined(__HIP_PLATFORM_AMD__)
+using Device_t = hipDevice_t;
 using GPUResult = hipError_t;
 using GPUFunction = hipFunction_t;
 using GPUStream = hipStream_t;
 using GPUModule = hipModule_t;
+using GPUDeviceAttribute = hipDeviceAttribute_t;
+using GPUFunctionAttribute = hipFunction_attribute;
+using GPUContext = hipCtx_t;
+using GPUJitOption = hipJitOption;
 #else
+using Device_t = CUdevice;
 using GPUResult = CUresult;
 using GPUFunction = CUfunction;
 using GPUStream = CUstream;
 using GPUModule = CUmodule;
+using GPUDeviceAttribute = CUdevice_attribute;
+using GPUFunctionAttribute = CUfunction_attribute;
+using GPUContext = CUcontext;;
+using GPUJitOption = CUjit_option;
 #endif
 
 /**
@@ -80,9 +90,9 @@ class GPUDevice {
     GPUDevice() = default;
 
     /**
-     * Constructs a `GPUDevice` from the given `CUdevice`.
+     * Constructs a `GPUDevice` from the given `Device_t`.
      */
-    explicit GPUDevice(CUdevice device) : device_(device) {}
+    explicit GPUDevice(Device_t device) : device_(device) {}
 
     /**
      * Returns the number of available GPU devices.
@@ -102,17 +112,17 @@ class GPUDevice {
     /**
      * Returns the value of the give attribute.
      */
-    int attribute(CUdevice_attribute attr) const;
+    int attribute(GPUDeviceAttribute attr) const;
 
     /**
-     * Returns the underlying CUdevice.
+     * Returns the underlying Device_t.
      */
-    CUdevice get() const {
+    Device_t get() const {
         return device_;
     }
 
   private:
-    CUdevice device_ = -1;
+    Device_t device_ = -1;
 };
 
 /**
@@ -176,7 +186,7 @@ class GPUKernel {
         const void* image,
         const std::string& symbol_name,
         std::string display_name = {},
-        const std::vector<std::pair<CUjit_option, void*>>& options = {});
+        const std::vector<std::pair<GPUJitOption, void*>>& options = {});
 
     /**
      * Construct GPU module from the module object, function object, and display name. Note that
@@ -240,7 +250,7 @@ class GPUKernel {
      */
     BlockSizeHint
     optimal_threads_per_block(size_t dynamic_shared_mem = 0, int block_size_limit = 0) const;
-    int attribute(CUfunction_attribute attr) const;
+    int attribute(GPUFunctionAttribute attr) const;
 
     GPUModule module() const {
         return module_;
@@ -262,17 +272,17 @@ class GPUKernel {
 
 /**
  * Wrapper around a GPU context. Note that this object does not keep track of the lifetime of the
- * context, it is just a minimal wrapper around a CUcontext.
+ * context, it is just a minimal wrapper around a GPUContext.
  */
 class GPUContextRef {
   public:
     static GPUContextRef current();
 
     /**
-     * Constructs a reference to the given `CUcontext`, which must not be
+     * Constructs a reference to the given `GPUContext`, which must not be
      * null. Does not take ownership of the context.
      */
-    explicit GPUContextRef(CUcontext context);
+    explicit GPUContextRef(GPUContext context);
 
     /**
      * The context id, as given by `cuCtxGetId`. This id is unique during the lifetime of
@@ -293,12 +303,12 @@ class GPUContextRef {
         return !(*this == that);
     }
 
-    CUcontext get() const {
+    GPUContext get() const {
         return context_;
     }
 
   private:
-    CUcontext context_ = nullptr;
+    GPUContext context_ = nullptr;
     unsigned long long id_ = 0;
 };
 
@@ -308,7 +318,7 @@ class GPUContextRef {
  */
 class GPUContextGuard {
   public:
-    explicit GPUContextGuard(CUcontext context);
+    explicit GPUContextGuard(GPUContext context);
     explicit GPUContextGuard(GPUContextRef context) : GPUContextGuard(context.get()) {}
 
     GPUContextGuard(const GPUContextGuard&) = delete;

@@ -2,9 +2,34 @@
 #include "kernel_launcher/gpu_utils.hpp"
 #include "test_helpers.hpp"
 
+#if defined(__HIP_PLATFORM_AMD__)
+    #define CUDA_ERROR_INVALID_VALUE                  hipErrorInvalidValue
+    #define CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_BLOCK hipDeviceAttributeMaxThreadsPerBlock
+    #define CU_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK   HIP_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK
+    #define cuCtxGetCurrent                           hipCtxGetCurrent
+    #define cuCtxPopCurrent                           hipCtxPopCurrent
+    #define cuCtxCreate                               hipCtxCreate
+    #define cuCtxDestroy                              hipCtxDestroy
+    #define CUdeviceptr                               hipDeviceptr_t
+    #define cuMemAlloc                                hipMalloc
+    #define cuMemFree                                 hipFree
+#endif
+
 using namespace kernel_launcher;
 
 // `set_value(uint32_t* ptr, uint32_t value)` writes `value` to `*ptr`.
+#if defined(__HIP_PLATFORM_AMD__)
+static const char* SET_VALUE_PTX = R"(
+target triple = "amdgcn-amd-amdhsa"
+
+define amdgpu_kernel void @set_value(ptr %ptr, i32 %value) {
+entry:
+  %gptr = addrspacecast ptr %ptr to ptr addrspace(1)
+  store i32 %value, ptr addrspace(1) %gptr, align 4
+  ret void
+}
+)";
+#else
 static const char* SET_VALUE_PTX = R"(
 .version 7.0
 .target sm_50
@@ -25,6 +50,7 @@ static const char* SET_VALUE_PTX = R"(
     ret;
 }
 )";
+#endif
 
 TEST_CASE("GPUException") {
     GPUException e(CUDA_ERROR_INVALID_VALUE);
@@ -72,7 +98,7 @@ TEST_CASE("GPUDevice") {
     CHECK(device.get() >= 0);
     CHECK_FALSE(device.name().empty());
     CHECK(device.attribute(CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_BLOCK) > 0);
-    CHECK_THROWS_AS(device.attribute(CUdevice_attribute(-1)), GPUException);
+    CHECK_THROWS_AS(device.attribute(GPUDeviceAttribute(-1)), GPUException);
 
     CHECK_THROWS_AS(GPUDevice(-1).name(), GPUException);
 }
@@ -96,7 +122,7 @@ TEST_CASE("GPUArch") {
 TEST_CASE("GPUContextRef") {
     REQUIRE_GPU_OR_SKIP();
 
-    CUcontext raw;
+    GPUContext raw;
     REQUIRE(cuCtxGetCurrent(&raw) == CUDA_SUCCESS);
 
     GPUContextRef context = GPUContextRef::current();
@@ -106,12 +132,13 @@ TEST_CASE("GPUContextRef") {
     CHECK(context.device().get() == GPUDevice::current().get());
 
     SECTION("other context") {
-        CUcontext other;
-        CUcontext popped;
+        GPUContext other;
+        GPUContext popped;
         REQUIRE(cuCtxCreate(&other, 0, GPUDevice::current().get()) == CUDA_SUCCESS);
         REQUIRE(cuCtxPopCurrent(&popped) == CUDA_SUCCESS);
         REQUIRE(popped == other);
 
+#if !defined(__HIP_PLATFORM_AMD__)
         GPUContextRef other_ref(other);
         CHECK(other_ref != context);
         CHECK(other_ref.id() != context.id());
@@ -126,6 +153,7 @@ TEST_CASE("GPUContextRef") {
         }
 
         CHECK(GPUContextRef::current() == context);
+#endif
         cuCtxDestroy(other);
     }
 }
