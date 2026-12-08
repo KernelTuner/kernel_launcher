@@ -139,10 +139,17 @@ static ExprPtr parse_ident(Token t, TokenStream& stream, const Context& ctx) {
         }
     }
 
-#define KERNEL_LAUNCHER_IMPL(attr)                                      \
-    if (name == "DEVICE_" #attr) {                                      \
-        return into_expr(device_attribute(CU_DEVICE_ATTRIBUTE_##attr)); \
+#if defined(__HIP_PLATFORM_AMD__)
+#define KERNEL_LAUNCHER_IMPL(cu, hip)                                \
+    if (name == "DEVICE_" #cu) {                                     \
+        return into_expr(device_attribute(hipDeviceAttribute##hip)); \
     }
+#else
+#define KERNEL_LAUNCHER_IMPL(cu, hip)                                 \
+    if (name == "DEVICE_" #cu) {                                      \
+        return into_expr(device_attribute(CU_DEVICE_ATTRIBUTE_##cu)); \
+    }
+#endif
 
     KERNEL_LAUNCHER_FOR_EACH_DEVICE_ATTRIBUTE(KERNEL_LAUNCHER_IMPL)
 #undef KERNEL_LAUNCHER_IMPL

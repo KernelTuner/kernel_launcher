@@ -46,9 +46,27 @@ struct TypeInfoImpl {
 };
 
 template<typename T>
+constexpr size_t sizeof_or_zero() {
+    if constexpr (std::is_void<T>::value) {
+        return 0;
+    } else {
+        return sizeof(T);
+    }
+}
+
+template<typename T>
+constexpr size_t alignof_or_zero() {
+    if constexpr (std::is_void<T>::value) {
+        return 0;
+    } else {
+        return alignof(T);
+    }
+}
+
+template<typename T>
 static const TypeInfoImpl type_info_for = {
-    sizeof(T),
-    alignof(T),
+    sizeof_or_zero<T>(),
+    alignof_or_zero<T>(),
     std::is_pointer<T>::value,
     std::is_const<T>::value,
     &type_info_for<typename std::remove_pointer<T>::type>,
@@ -57,18 +75,6 @@ static const TypeInfoImpl type_info_for = {
     // Interned so the demangled name outlives this static.
     intern_string(demangle_type_info(typeid(T))),
     to_primitive_fn_for<T>()};
-
-template<>
-constexpr TypeInfoImpl type_info_for<void> = {
-    0,
-    0,
-    std::is_pointer<void>::value,
-    std::is_const<void>::value,
-    &type_info_for<typename std::remove_pointer<void>::type>,
-    &type_info_for<typename std::remove_const<void>::type>,
-    &typeid(void),
-    "void",
-    nullptr};
 }  // namespace detail
 
 /**

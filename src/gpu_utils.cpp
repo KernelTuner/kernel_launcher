@@ -1,6 +1,11 @@
 #include "kernel_launcher/gpu_utils.hpp"
 
+#if defined(__HIP_PLATFORM_AMD__)
+#include <hip/hip_runtime_api.h>
+#include <hip/hiprtc.h>
+#else
 #include <cuda_runtime_api.h>
+#endif
 #include <cxxabi.h>
 
 #include <cstdint>
@@ -36,6 +41,18 @@
     #define cuCtxGetCurrent  hipCtxGetCurrent
     #define cuCtxPushCurrent hipCtxPushCurrent
     #define cuCtxPopCurrent  hipCtxPopCurrent
+    #define CU_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK HIP_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK
+    #define CU_FUNC_ATTRIBUTE_NUM_REGS              HIP_FUNC_ATTRIBUTE_NUM_REGS
+    #define CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT hipDeviceAttributeMultiprocessorCount
+    #define CUDA_ERROR_NO_DEVICE  hipErrorNoDevice
+    #define CUDA_SUCCESS          hipSuccess
+    #define CUdeviceptr           hipDeviceptr_t
+    #define cudaError_t           hipError_t
+    #define cudaGetErrorString    hipGetErrorString
+    #define cudaRuntimeGetVersion hipRuntimeGetVersion
+    #define CU_JIT_ERROR_LOG_BUFFER            hipJitOptionErrorLogBuffer
+    #define CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES hipJitOptionErrorLogBufferSizeBytes
+
 #endif
 
 namespace kernel_launcher {
@@ -72,9 +89,17 @@ GPUException::GPUException(GPUResult error_code, std::string_view msg) :
 
 void gpu_copy(void* dst, const void* src, size_t nbytes, GPUStream stream) {
     GPUResult result = cuMemcpyAsync(
+#if defined(__HIP_PLATFORM_AMD__)
+        reinterpret_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(dst)),
+        reinterpret_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(src)),
+#else
         static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(dst)),
         static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(src)),
+#endif
         nbytes,
+#if defined(__HIP_PLATFORM_AMD__)
+        hipMemcpyDefault,
+#endif
         stream);
 
     if (result != CUDA_SUCCESS) {
@@ -84,7 +109,12 @@ void gpu_copy(void* dst, const void* src, size_t nbytes, GPUStream stream) {
 
 void gpu_synchronize(GPUStream stream) {
     if (stream == nullptr) {
+#if defined(__HIP_PLATFORM_AMD__)
+        // Context synchronize is not supported in HIP
+        GPUResult result = hipDeviceSynchronize();
+#else
         GPUResult result = cuCtxSynchronize();
+#endif
 
         if (result != CUDA_SUCCESS) {
             throw GPUException(result, "cuCtxSynchronize failed");
@@ -113,7 +143,7 @@ int gpu_runtime_version() {
     int version = 0;
     cudaError_t result = cudaRuntimeGetVersion(&version);
 
-    if (result != cudaSuccess) {
+    if (result != CUDA_SUCCESS) {
         throw std::runtime_error(
             std::string("cudaRuntimeGetVersion failed: ") + cudaGetErrorString(result));
     }
@@ -132,11 +162,84 @@ static GPUFunction get_module_function(GPUModule module, const std::string& symb
     return function;
 }
 
+static std::string demangle_symbol(const std::string& symbol_name) {
+    int status = 0;
+    std::unique_ptr<char, decltype(&std::free)> demangled(
+        abi::__cxa_demangle(symbol_name.c_str(), nullptr, nullptr, &status),
+        &std::free);
+
+    // Unmangled names such as extern "C" `set_value` give status -2; keep them as they are
+    return (status == 0 && demangled) ? std::string(demangled.get()) : symbol_name;
+}
+
+#if defined(__HIP_PLATFORM_AMD__)
+// Code objects from hiprtcGetCode or clang are ELF files or offload bundles.
+// Anything else is treated as null-terminated LLVM IR text.
+static bool is_code_object(const void* image) {
+    const char* p = static_cast<const char*>(image);
+    // strncmp stops at a '\0', so short text inputs are never read past their end
+    return std::strncmp(p, "\x7f" "ELF", 4) == 0
+        || std::strncmp(p, "__CLANG_OFFLOAD_BUNDLE__", 24) == 0
+        || std::strncmp(p, "CCOB", 4) == 0;  // compressed bundle
+}
+
+static GPUModule load_llvm_ir(
+    const char* ir,
+    const std::vector<std::pair<GPUJitOption, void*>>& options) {
+    auto check = [](hiprtcResult r, const char* what) {
+        if (r != HIPRTC_SUCCESS) {
+            throw GPUException(
+                hipErrorInvalidImage,
+                std::string(what) + " failed: " + hiprtcGetErrorString(r));
+        }
+    };
+
+    // hiprtcJIT_option is a typedef of hipJitOption (== GPUJitOption),
+    // so the caller's options can be passed straight through
+    std::vector<GPUJitOption> keys;
+    std::vector<void*> values;
+    for (const auto& [k, v] : options) {
+        keys.push_back(k);
+        values.push_back(v);
+    }
+
+    hiprtcLinkState state;
+    check(hiprtcLinkCreate(
+              static_cast<unsigned int>(keys.size()), keys.data(), values.data(), &state),
+          "hiprtcLinkCreate");
+
+    GPUModule module = nullptr;
+    try {
+        check(hiprtcLinkAddData(
+                  state, HIPRTC_JIT_INPUT_LLVM_BITCODE,
+                  const_cast<char*>(ir), std::strlen(ir) + 1, "image.ll",
+                  0, nullptr, nullptr),
+              "hiprtcLinkAddData");
+
+        void* binary = nullptr;
+        size_t binary_size = 0;
+        check(hiprtcLinkComplete(state, &binary, &binary_size), "hiprtcLinkComplete");
+
+        // `binary` belongs to `state`: load it before hiprtcLinkDestroy
+        GPUResult result = hipModuleLoadData(&module, binary);
+        if (result != hipSuccess) {
+            throw GPUException(result, "hipModuleLoadData failed");
+        }
+    } catch (...) {
+        hiprtcLinkDestroy(state);
+        throw;
+    }
+
+    hiprtcLinkDestroy(state);
+    return module;
+}
+#endif
+
 std::unique_ptr<GPUKernel> GPUKernel::load_image(
     const void* image,
     const std::string& symbol_name,
     std::string display_name,
-    const std::vector<std::pair<CUjit_option, void*>>& options) {
+    const std::vector<std::pair<GPUJitOption, void*>>& options) {
     std::vector<char> error_log;
     static constexpr size_t error_log_capacity = 8192;
 
@@ -147,7 +250,7 @@ std::unique_ptr<GPUKernel> GPUKernel::load_image(
         }
     }
 
-    std::vector<CUjit_option> option_keys;
+    std::vector<GPUJitOption> option_keys;
     std::vector<void*> option_values;
     option_keys.reserve(options.size() + 2);
     option_values.reserve(options.size() + 2);
@@ -165,6 +268,13 @@ std::unique_ptr<GPUKernel> GPUKernel::load_image(
         option_keys.push_back(option.first);
         option_values.push_back(option.second);
     }
+
+#if defined(__HIP_PLATFORM_AMD__)
+    if (!is_code_object(image)) {
+        GPUModule module = load_llvm_ir(static_cast<const char*>(image), options);
+        return std::make_unique<GPUKernel>(module, symbol_name, std::move(display_name));
+    }
+#endif
 
     GPUModule module;
     GPUResult result = cuModuleLoadDataEx(
@@ -197,7 +307,10 @@ GPUKernel::GPUKernel(
     GPUModule module,
     const std::string& symbol_name,
     std::string display_name) try :
-    GPUKernel(module, get_module_function(module, symbol_name), display_name) {
+    GPUKernel(
+        module,
+        get_module_function(module, symbol_name),
+        display_name.empty() ? demangle_symbol(symbol_name) : std::move(display_name)) {
 } catch (...) {
     cuModuleUnload(module);
     throw;
@@ -255,7 +368,7 @@ void GPUKernel::launch(GPUStream stream, LaunchConfig config, const void* const*
     }
 }
 
-int GPUKernel::attribute(CUfunction_attribute attr) const {
+int GPUKernel::attribute(GPUFunctionAttribute attr) const {
     int value = 0;
     GPUResult result = cuFuncGetAttribute(&value, attr, function_);
 
@@ -306,7 +419,9 @@ GPUKernel::optimal_threads_per_block(size_t dynamic_shared_mem, int block_size_l
         &min_grid_size,
         &block_size,
         function_,
+#if !defined (__HIP_PLATFORM_AMD__)
         nullptr,
+#endif
         dynamic_shared_mem,
         block_size_limit);
 
@@ -345,7 +460,7 @@ int GPUDevice::count() {
 }
 
 GPUDevice GPUDevice::current() {
-    CUdevice device;
+    Device_t device;
     GPUResult result = cuCtxGetDevice(&device);
 
     if (result != CUDA_SUCCESS) {
@@ -382,7 +497,7 @@ GPUArch GPUArch::current() {
 
 std::string GPUDevice::name() const {
     char buffer[256];
-    GPUResult result = cuDeviceGetName(buffer, sizeof(buffer), static_cast<CUdevice>(device_));
+    GPUResult result = cuDeviceGetName(buffer, sizeof(buffer), static_cast<Device_t>(device_));
 
     if (result != CUDA_SUCCESS) {
         throw GPUException(result, "cuDeviceGetName failed");
@@ -391,9 +506,9 @@ std::string GPUDevice::name() const {
     return std::string(buffer);
 }
 
-int GPUDevice::attribute(CUdevice_attribute attr) const {
+int GPUDevice::attribute(GPUDeviceAttribute attr) const {
     int value = 0;
-    GPUResult result = cuDeviceGetAttribute(&value, attr, static_cast<CUdevice>(device_));
+    GPUResult result = cuDeviceGetAttribute(&value, attr, static_cast<Device_t>(device_));
 
     if (result != CUDA_SUCCESS) {
         throw GPUException(result, "cuDeviceGetAttribute failed");
@@ -402,7 +517,7 @@ int GPUDevice::attribute(CUdevice_attribute attr) const {
     return value;
 }
 
-GPUContextRef::GPUContextRef(CUcontext context) : context_(context) {
+GPUContextRef::GPUContextRef(GPUContext context) : context_(context) {
     // Checked explicitly, since `cuCtxGetId` would silently use the current
     // context for a null handle.
     if (context == nullptr) {
@@ -424,7 +539,7 @@ GPUContextRef::GPUContextRef(CUcontext context) : context_(context) {
 }
 
 GPUContextRef GPUContextRef::current() {
-    CUcontext ctx;
+    GPUContext ctx;
     GPUResult result = cuCtxGetCurrent(&ctx);
 
     if (result != CUDA_SUCCESS) {
@@ -443,7 +558,7 @@ unsigned long long GPUContextRef::id() const {
 }
 
 GPUDevice GPUContextRef::device() const {
-    CUcontext current;
+    GPUContext current;
     GPUResult result = cuCtxGetCurrent(&current);
 
     if (result != CUDA_SUCCESS) {
@@ -459,7 +574,7 @@ GPUDevice GPUContextRef::device() const {
     return GPUDevice::current();
 }
 
-GPUContextGuard::GPUContextGuard(CUcontext context) {
+GPUContextGuard::GPUContextGuard(GPUContext context) {
     GPUResult result = cuCtxPushCurrent(context);
 
     if (result != CUDA_SUCCESS) {
@@ -469,7 +584,7 @@ GPUContextGuard::GPUContextGuard(CUcontext context) {
 
 GPUContextGuard::~GPUContextGuard() {
     // Errors are ignored since destructors must not throw.
-    CUcontext popped;
+    GPUContext popped;
     cuCtxPopCurrent(&popped);
 }
 

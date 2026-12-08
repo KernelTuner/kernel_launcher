@@ -1,7 +1,11 @@
 #ifndef KERNEL_LAUNCHER_TEST_HELPERS_H
 #define KERNEL_LAUNCHER_TEST_HELPERS_H
 
+#if defined(__HIP_PLATFORM_AMD__)
+#include <hip/hip_runtime_api.h>
+#else
 #include <cuda.h>
+#endif
 #include <stdlib.h>
 
 #include <stdexcept>
@@ -11,6 +15,13 @@
 #include "catch.hpp"
 #include "kernel_launcher/file_loader.hpp"
 #include "kernel_launcher/gpu_utils.hpp"
+
+#if defined(__HIP_PLATFORM_AMD__)
+    #define CUDA_SUCCESS             hipSuccess
+    #define cuDeviceGet              hipDeviceGet
+    #define cuDevicePrimaryCtxRetain hipDevicePrimaryCtxRetain
+    #define cuCtxSetCurrent          hipCtxSetCurrent
+#endif
 
 namespace kernel_launcher {
 namespace test {
@@ -33,8 +44,8 @@ struct MapLoader: FileLoader {
 // Makes the primary context of the first GPU current on this thread. Returns
 // false if no GPU is available.
 inline bool init_gpu_context() {
-    CUcontext context = nullptr;
-    CUdevice device;
+    GPUContext context = nullptr;
+    Device_t device;
 
     try {
         if (GPUDevice::count() == 0) {

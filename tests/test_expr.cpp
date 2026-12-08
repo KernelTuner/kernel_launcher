@@ -2,6 +2,12 @@
 #include "kernel_launcher/config.hpp"
 #include "kernel_launcher/expr.hpp"
 
+#if defined(__HIP_PLATFORM_AMD__)
+    #define CU_DEVICE_ATTRIBUTE_WARP_SIZE  hipDeviceAttributeWarpSize
+    #define CU_DEVICE_ATTRIBUTE_CLOCK_RATE hipDeviceAttributeClockRate
+    #define CU_FUNC_ATTRIBUTE_NUM_REGS     HIP_FUNC_ATTRIBUTE_NUM_REGS
+#endif
+
 using namespace kernel_launcher;
 
 static Config config_with_x(Primitive value) {
@@ -185,10 +191,12 @@ TEST_CASE("KernelAttributeExpr") {
     CHECK(k.attribute() == CU_FUNC_ATTRIBUTE_NUM_REGS);
     CHECK(k.to_string() == "$kernel_attribute_NUM_REGS");
 
+#if !defined(__HIP_PLATFORM_AMD__)
     KernelAttributeExpr other = kernel_attribute(CU_FUNC_ATTRIBUTE_PTX_VERSION);
     CHECK(
         other.to_string()
         == "$kernel_attribute_" + std::to_string(int(CU_FUNC_ATTRIBUTE_PTX_VERSION)));
+#endif
 
     MapEval eval = {{"$kernel_attribute_NUM_REGS", 64}};
     CHECK(k.eval(eval) == 64);

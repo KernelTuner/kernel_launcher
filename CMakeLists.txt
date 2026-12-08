@@ -15,6 +15,15 @@ option(KERNEL_LAUNCHER_BUILD_EXAMPLE "Build the kernel_launcher examples" OFF)
 option(KERNEL_LAUNCHER_ZLIB "Enable zlib support in kernel_launcher" OFF)
 option(KERNEL_LAUNCHER_EMBEDDED_DATA "Enable embedded data in kernel_launcher" ON)
 
+# Set CUDA or HIP backend
+if(NOT DEFINED KERNEL_LAUNCHER_BACKEND)
+  set(KERNEL_LAUNCHER_BACKEND "CUDA")
+endif()
+set(KERNEL_LAUNCHER_BACKEND
+    ${KERNEL_LAUNCHER_BACKEND}
+    CACHE STRING "GPU backend API to use (CUDA or HIP)")
+set_property(CACHE KERNEL_LAUNCHER_BACKEND PROPERTY STRINGS "CUDA" "HIP")
+
 # Enable clang-tidy by default only if this is the top-level project
 if (KERNEL_LAUNCHER_TOP_LEVEL)
     set(KERNEL_LAUNCHER_CLANG_TIDY_DEFAULT clang-tidy -checks=-*,readability-*,bugprone-*,-readability-magic-numbers,-readability-use-anyofallof,-readability-else-after-return,-readability-identifier-length,-bugprone-easily-swappable-parameters,-bugprone-assignment-in-if-condition)
@@ -37,16 +46,23 @@ target_include_directories(${PROJECT_NAME} PRIVATE "${PROJECT_SOURCE_DIR}/thirdp
 target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -pedantic -Wconversion -Wno-unused-parameter)
 
 if (KERNEL_LAUNCHER_TOP_LEVEL)
-    target_compile_options(${PROJECT_NAME} PRIVATE -Werror)
+    #target_compile_options(${PROJECT_NAME} PRIVATE -Werror)  # need to work around deprecated hip contexts
 endif()
 
 find_package(Threads REQUIRED)
 target_link_libraries(${PROJECT_NAME} PRIVATE Threads::Threads)
 
-find_package(CUDAToolkit REQUIRED)
-target_link_libraries(${PROJECT_NAME} PRIVATE CUDA::cudart_static)
-target_link_libraries(${PROJECT_NAME} PUBLIC CUDA::cuda_driver)
-target_link_libraries(${PROJECT_NAME} PRIVATE CUDA::nvrtc)
+if (KERNEL_LAUNCHER_BACKEND STREQUAL "CUDA")
+    find_package(CUDAToolkit REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PRIVATE CUDA::cudart_static)
+    target_link_libraries(${PROJECT_NAME} PUBLIC CUDA::cuda_driver)
+    target_link_libraries(${PROJECT_NAME} PRIVATE CUDA::nvrtc)
+elseif (KERNEL_LAUNCHER_BACKEND STREQUAL "HIP")
+    find_package(hip REQUIRED)
+    find_package(hiprtc REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PRIVATE hip::host)  # TODO: Static?
+    target_link_libraries(${PROJECT_NAME} PRIVATE hiprtc::hiprtc)
+endif()
 
 
 ##

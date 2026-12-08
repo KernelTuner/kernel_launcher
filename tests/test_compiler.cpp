@@ -93,7 +93,11 @@ TEST_CASE("KernelDef") {
 
 TEST_CASE("RuntimeCompiler::version") {
     int version = RuntimeCompiler::version();
+#if defined(__HIP_PLATFORM_AMD__)
+    CHECK(version >= 9000);
+#else
     CHECK(version >= 11000);
+#endif
     CHECK(version % 10 == 0);
 }
 

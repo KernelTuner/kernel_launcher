@@ -212,7 +212,7 @@ static std::string generate_expression(
     const std::vector<TemplateArg>& template_args,
     const std::vector<TypeInfo>& parameter_types) {
     std::stringstream oss;
-    oss << "(void(*)(";
+    oss << "(void(&)(";
 
     bool is_first = true;
     for (const TypeInfo& ty : parameter_types) {
@@ -237,7 +237,7 @@ static void add_std_flag(std::vector<std::string>& options) {
         }
     }
 
-    options.emplace_back("--std=c++11");
+    options.emplace_back("--std=c++17");
 }
 
 // NVRTC has its own flags, while HIPRTC forwards its options to clang.
