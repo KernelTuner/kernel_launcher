@@ -134,7 +134,13 @@ TEST_CASE("GPUContextRef") {
     SECTION("other context") {
         GPUContext other;
         GPUContext popped;
+#if CUDA_VERSION >= 13000
+        CUctxCreateParams ctxCreateParams{0};
+        REQUIRE(cuCtxCreate(&other, &ctxCreateParams, 0, GPUDevice::current().get()) == CUDA_SUCCESS);
+#else
         REQUIRE(cuCtxCreate(&other, 0, GPUDevice::current().get()) == CUDA_SUCCESS);
+#endif
+
         REQUIRE(cuCtxPopCurrent(&popped) == CUDA_SUCCESS);
         REQUIRE(popped == other);
 
