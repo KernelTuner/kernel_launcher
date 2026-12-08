@@ -95,9 +95,9 @@ TEST_CASE("TypeInfo") {
 
     SECTION("void") {
         CHECK(TypeInfo::of<void>().is_void());
-        //CHECK(TypeInfo::of<const void>().is_void());
+        CHECK(TypeInfo::of<const void>().is_void());
         CHECK(TypeInfo::of<void*>().remove_pointer().is_void());
-        //CHECK(TypeInfo::of<const void*>().remove_pointer().is_void());
+        CHECK(TypeInfo::of<const void*>().remove_pointer().is_void());
 
         CHECK_FALSE(TypeInfo::of<void*>().is_void());
         CHECK_FALSE(TypeInfo::of<int>().is_void());
